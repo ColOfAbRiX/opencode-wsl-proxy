@@ -192,3 +192,48 @@ fn file_url_with_space_encodes_percent_twenty() {
   let actual = map.translate_text_with(input, &|path| path == "/mnt/c/a b.txt");
   assert_eq!(actual, expected);
 }
+
+#[test]
+fn extension_window_cuts_at_char_boundary() {
+  let map = map();
+  let input = format!("see /mnt/c/Users/x ab{}", "→".repeat(400));
+  let expected = format!("see C:\\Users\\x ab{}", "→".repeat(400));
+  let actual = map.translate_text_with(&input, &|_| false);
+  assert_eq!(actual, expected);
+}
+
+#[test]
+fn multibyte_before_file_scheme_does_not_panic() {
+  let map = map();
+  let input = "x→file:/mnt/c/y z";
+  let expected = "x→file:///C:/y z".to_string();
+  let actual = map.translate_text_with(input, &|_| false);
+  assert_eq!(actual, expected);
+}
+
+#[test]
+fn existing_wsl_path_becomes_unc_path() {
+  let map = map();
+  let input = "/tmp";
+  let expected = "\\\\wsl.localhost\\Ubuntu\\tmp".to_string();
+  let actual = map.translate_value(input);
+  assert_eq!(actual, expected);
+}
+
+#[test]
+fn missing_wsl_path_stays() {
+  let map = map();
+  let input = "/no/such/path/owp-test";
+  let expected = "/no/such/path/owp-test".to_string();
+  let actual = map.translate_value(input);
+  assert_eq!(actual, expected);
+}
+
+#[test]
+fn wsl_unc_path_needs_distro_name() {
+  let map = PathMap::from_mounts("drvfs /mnt/c virtiofs rw 0 0\n");
+  let input = "/tmp";
+  let expected = "/tmp".to_string();
+  let actual = map.translate_value(input);
+  assert_eq!(actual, expected);
+}

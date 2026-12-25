@@ -7,7 +7,8 @@ use std::path::Path;
 const PATH_STOP_CHARS: &str = "'\"`<>|*?,;()[]{}";
 
 const FILE_SCHEME: &str = "file:";
-const EXTENSION_WINDOW: usize = 1024;
+const EXTENSION_WINDOW: usize = 256;
+const MAX_EXISTS_PROBES: usize = 8;
 
 impl PathMap {
   /// Replaces every "/mnt/c/..." occurrence inside arbitrary text.
@@ -15,12 +16,30 @@ impl PathMap {
     self.translate_text_with(text, &|path| Path::new(path).exists())
   }
 
-  /// Whole-value helper used for response strings: exact match first, then text inside.
+  /// Whole-value helper used for response strings: exact match first, then WSL UNC, then text inside.
   pub fn translate_value(&self, value: &str) -> String {
     if let Some(windows) = self.linux_to_windows(value) {
       return windows;
     }
+    if let Some(windows) = self.wsl_unc_path(value) {
+      return windows;
+    }
     self.translate_text(value)
+  }
+
+  /// Existing Linux path outside /mnt -> "\\\\wsl.localhost\\<distro>\\...", whole value only.
+  fn wsl_unc_path(&self, value: &str) -> Option<String> {
+    if self.wsl_distro.is_empty() || !value.starts_with('/') || value.starts_with("/mnt/") {
+      return None;
+    }
+
+    let trimmed = value.trim_end_matches('/');
+    if trimmed.is_empty() || trimmed.contains('\n') || !Path::new(trimmed).exists() {
+      return None;
+    }
+
+    let tail = trimmed.trim_start_matches('/').replace('/', "\\");
+    Some(format!("\\\\wsl.localhost\\{}\\{tail}", self.wsl_distro))
   }
 
   /// Same as translate_text with an injectable exists check.
@@ -137,6 +156,9 @@ fn file_scheme_start(text: &str, start: usize) -> Option<usize> {
   }
 
   let candidate_start = scheme_end - FILE_SCHEME.len();
+  if !text.is_char_boundary(candidate_start) {
+    return None;
+  }
   if !text[candidate_start..scheme_end].eq_ignore_ascii_case(FILE_SCHEME) {
     return None;
   }
@@ -156,11 +178,15 @@ fn extend_existing_path(
   base_end: usize,
   exists: &dyn Fn(&str) -> bool,
 ) -> Option<usize> {
-  let limit = text.len().min(base_end + EXTENSION_WINDOW);
-  let mut best = None;
+  if base_end >= text.len() {
+    return None;
+  }
 
-  for (offset, ch) in text[base_end..limit].char_indices() {
-    if matches!(ch, '\n' | '\r' | '"' | '`' | '|') {
+  let mut best = None;
+  let mut probes = 0;
+
+  for (offset, ch) in text[base_end..].char_indices() {
+    if offset >= EXTENSION_WINDOW || matches!(ch, '\n' | '\r' | '"' | '`' | '|') {
       break;
     }
 
@@ -171,8 +197,11 @@ fn extend_existing_path(
       Some(next) => !(next.is_alphanumeric() || matches!(next, '_' | '-' | '.' | '/' | '\\')),
     };
 
-    if at_terminator && exists(&text[start..end]) {
-      best = Some(end);
+    if at_terminator && probes < MAX_EXISTS_PROBES {
+      probes += 1;
+      if exists(&text[start..end]) {
+        best = Some(end);
+      }
     }
   }
 
