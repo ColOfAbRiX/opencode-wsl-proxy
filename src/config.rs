@@ -13,8 +13,7 @@ pub struct Config {
   pub user: String,
   pub password: String,
   pub service_path: PathBuf,
-  pub log_file: String,
-  pub debug: bool,
+  pub verbosity: u8,
 }
 
 /// Prints the --help text.
@@ -37,14 +36,10 @@ OPTIONS:
     --service-file <PATH> service.json used for the password fallback
                           (default: $XDG_STATE_HOME/opencode/service.json
                                     or $HOME/.local/state/opencode/service.json)
-    --log <FILE>          message log file            (default: $XDG_STATE_HOME/opencode-wsl-proxy/
-                                                       messages.jsonl, or $HOME/.local/state/
-                                                       opencode-wsl-proxy/messages.jsonl;
-                                                       only changes the default location;
-                                                       \"-\" writes to stderr instead, for
-                                                       systemd/journald)
-    --debug               write every message to the log file and print one status line per
-                          request to stderr
+    -v, -vv, -vvv         stderr verbosity (repeatable):
+                            -v    one line per request
+                            -vv   also path replacements
+                            -vvv  also request and response contents
     --help                show this help
     --version, -V         print the version and exit
 
@@ -64,8 +59,7 @@ pub fn parse_args() -> Config {
     user: "opencode".to_string(),
     password: String::new(),
     service_path: PathBuf::new(),
-    log_file: String::new(),
-    debug: false,
+    verbosity: 0,
   };
 
   let mut args = env::args().skip(1);
@@ -81,8 +75,6 @@ pub fn parse_args() -> Config {
       "--user" => config.user = take_flag_value(&mut args, &arg),
       "--password" => config.password = take_flag_value(&mut args, &arg),
       "--service-file" => service_file_arg = take_flag_value(&mut args, &arg),
-      "--log" => config.log_file = take_flag_value(&mut args, &arg),
-      "--debug" => config.debug = true,
       "--help" | "-h" => {
         print_help();
         exit(0);
@@ -91,11 +83,14 @@ pub fn parse_args() -> Config {
         println!("opencode-wsl-proxy {}", env!("CARGO_PKG_VERSION"));
         exit(0);
       }
-      other => {
-        eprintln!("unknown argument: {other}");
-        print_help();
-        exit(2);
-      }
+      other => match verbosity_flag(other) {
+        Some(level) => config.verbosity = config.verbosity.saturating_add(level).min(3),
+        None => {
+          eprintln!("unknown argument: {other}");
+          print_help();
+          exit(2);
+        }
+      },
     }
   }
 
@@ -108,27 +103,22 @@ pub fn parse_args() -> Config {
   config
 }
 
+/// "-v" -> 1, "-vv" -> 2, "-vvv" -> 3; anything else -> None.
+fn verbosity_flag(arg: &str) -> Option<u8> {
+  let dashes = arg.strip_prefix('-')?;
+  if dashes.is_empty() || !dashes.chars().all(|ch| ch == 'v') {
+    return None;
+  }
+
+  Some(dashes.len().min(3) as u8)
+}
+
 fn resolve_service_file(service_file_arg: String) -> PathBuf {
   if service_file_arg.is_empty() {
     service::default_service_file()
   } else {
     PathBuf::from(service_file_arg)
   }
-}
-
-/// Default message log location under the user's state directory.
-pub fn default_log_file() -> PathBuf {
-  let state_dir = match env::var("XDG_STATE_HOME") {
-    Ok(dir) if !dir.is_empty() => PathBuf::from(dir),
-    _ => {
-      let home = env::var("HOME").unwrap_or_default();
-      PathBuf::from(home).join(".local/state")
-    }
-  };
-
-  state_dir
-    .join("opencode-wsl-proxy")
-    .join("messages.jsonl")
 }
 
 fn take_flag_value(args: &mut impl Iterator<Item = String>, flag: &str) -> String {

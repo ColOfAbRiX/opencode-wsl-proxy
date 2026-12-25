@@ -1,12 +1,13 @@
 //! Sends the OpenCode reply back to Varro, translating paths on the way.
 
+use crate::rewrite::{self, Replacements};
+use crate::verbose::{print_body, print_replacements};
+use crate::App;
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use crate::rewrite;
-use crate::App;
 use futures_util::{stream, Stream, StreamExt};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -19,14 +20,7 @@ pub fn finish_event_stream(
   upstream_response: reqwest::Response,
   status: StatusCode,
   response_headers: &HeaderMap,
-  content_type: &str,
 ) -> Response {
-  app.log(
-    "response_from_upstream",
-    json!({"status": status.as_u16(), "ct": content_type}),
-    b"begin event-stream",
-  );
-
   let stream = sse_stream(Box::pin(upstream_response.bytes_stream()), app);
 
   response_with_headers(status, response_headers, Body::from_stream(stream))
@@ -48,30 +42,23 @@ pub async fn finish_buffered_reply(
       )
     }
   };
+  print_body(app.verbosity, "response body", &raw_response);
 
-  app.log(
-    "response_from_upstream",
-    json!({"status": status.as_u16(), "ct": content_type}),
-    &raw_response,
-  );
-
-  let translated_body = translate_response_body(&app.map, &content_type, &raw_response);
-
-  app.log(
-    "response",
-    json!({"status": status.as_u16(), "ct": content_type}),
-    &translated_body,
-  );
+  let (translated_body, replacements) =
+    translate_response_body(&app.map, &content_type, &raw_response);
+  print_replacements(app.verbosity, "response path", &replacements);
 
   response_with_headers(status, &response_headers, Body::from(translated_body))
 }
 
 pub fn lowercased_header(headers: &HeaderMap, name: &str) -> String {
-  headers
-    .get(name)
-    .and_then(|value| value.to_str().ok())
-    .unwrap_or("")
-    .to_ascii_lowercase()
+  let value =
+    headers
+      .get(name)
+      .and_then(|value| value.to_str().ok())
+      .unwrap_or("");
+
+  value.to_ascii_lowercase()
 }
 
 #[allow(clippy::expect_used)] // the headers are static and always valid
@@ -83,33 +70,40 @@ pub fn text_response(status: StatusCode, text: String) -> Response {
     .expect("static response headers are valid")
 }
 
-fn translate_response_body(map: &crate::PathMap, content_type: &str, body: &[u8]) -> Bytes {
+fn translate_response_body(
+  map: &crate::PathMap,
+  content_type: &str,
+  body: &[u8],
+) -> (Bytes, Replacements) {
   if !content_type.contains("json") || body.is_empty() {
-    return Bytes::copy_from_slice(body);
+    return (Bytes::copy_from_slice(body), Vec::new());
   }
   let Ok(mut value) = serde_json::from_slice::<Value>(body) else {
-    return Bytes::copy_from_slice(body);
+    return (Bytes::copy_from_slice(body), Vec::new());
   };
 
-  rewrite::translate_response_json(map, &mut value);
+  let replacements = rewrite::translate_response_json(map, &mut value);
 
   match serde_json::to_vec(&value) {
-    Ok(bytes) => Bytes::from(bytes),
-    Err(_) => Bytes::copy_from_slice(body),
+    Ok(bytes) => (Bytes::from(bytes), replacements),
+    Err(_) => (Bytes::copy_from_slice(body), Vec::new()),
   }
 }
 
 fn response_with_headers(status: StatusCode, headers: &HeaderMap, body: Body) -> Response {
   let mut builder = Response::builder().status(status);
+
   for (name, value) in headers.iter() {
+    let lower_name = name.as_str().to_ascii_lowercase();
     if matches!(
-      name.as_str().to_ascii_lowercase().as_str(),
+      lower_name.as_str(),
       "connection" | "transfer-encoding" | "content-length" | "keep-alive"
     ) {
       continue;
     }
     builder = builder.header(name.as_str(), value.as_bytes());
   }
+
   builder.body(body).unwrap_or_else(|error| {
     text_response(
       StatusCode::INTERNAL_SERVER_ERROR,
@@ -169,8 +163,9 @@ fn sse_stream(
         }
       };
 
-      let translated = rewrite::translate_sse_line(&buffer.app.map, &line);
-      buffer.app.log("sse", json!({}), translated.as_bytes());
+      let (translated, replacements) = rewrite::translate_sse_line(&buffer.app.map, &line);
+      print_replacements(buffer.app.verbosity, "sse path", &replacements);
+      print_body(buffer.app.verbosity, "sse", translated.as_bytes());
 
       let mut output = translated;
       if newline_at.is_some() {

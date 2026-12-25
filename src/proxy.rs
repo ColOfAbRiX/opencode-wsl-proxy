@@ -1,14 +1,15 @@
 //! Receives Varro requests, translates paths, forwards them to OpenCode.
 
 use crate::reply::{finish_buffered_reply, finish_event_stream, lowercased_header, text_response};
-use crate::rewrite;
+use crate::rewrite::{self, Replacements};
+use crate::verbose::{print_body, print_replacements};
 use crate::{App, PathMap};
 use axum::body::{to_bytes, Body, Bytes};
 use axum::extract::State;
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
 use reqwest::Method as ReqwestMethod;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::sync::Arc;
 use url::form_urlencoded;
 
@@ -36,11 +37,11 @@ pub async fn handle_request(
       )
     }
   };
-
   let content_type = lowercased_header(&headers, "content-type");
+  print_body(app.verbosity, "request body", &raw_body);
 
   // 2. Translate Windows paths in query parameters and in the JSON body.
-  let upstream_request = prepare_upstream_request(&app, &method, &uri, &content_type, &raw_body);
+  let upstream_request = prepare_upstream_request(&app, &uri, &content_type, &raw_body);
 
   // 3. Send it to the OpenCode server in WSL.
   let upstream_response = match send_to_upstream(
@@ -54,12 +55,24 @@ pub async fn handle_request(
   {
     Ok(response) => response,
     Err(error) => {
-      return text_response(StatusCode::BAD_GATEWAY, format!("upstream error: {error}"))
+      print_request_line(
+        app.verbosity,
+        &method,
+        &uri,
+        StatusCode::BAD_GATEWAY,
+        &upstream_request.upstream,
+      );
+
+      return text_response(StatusCode::BAD_GATEWAY, format!("upstream error: {error}"));
     }
   };
-  if app.debug {
-    log_upstream_status(&method, &uri, &upstream_request.upstream, upstream_response.status());
-  }
+  print_request_line(
+    app.verbosity,
+    &method,
+    &uri,
+    upstream_response.status(),
+    &upstream_request.upstream,
+  );
 
   // 4. SSE events arrive as a long-lived stream; translate them line by line.
   let status =
@@ -67,7 +80,7 @@ pub async fn handle_request(
   let response_headers = upstream_response.headers().clone();
   let response_ct = lowercased_header(&response_headers, "content-type");
   if response_ct.contains("event-stream") {
-    return finish_event_stream(app, upstream_response, status, &response_headers, &response_ct);
+    return finish_event_stream(app, upstream_response, status, &response_headers);
   }
 
   // 5. Everything else is a complete message: read it, translate it, send it back.
@@ -76,26 +89,17 @@ pub async fn handle_request(
 
 fn prepare_upstream_request(
   app: &App,
-  method: &Method,
   uri: &Uri,
   content_type: &str,
   raw_body: &Bytes,
 ) -> UpstreamRequest {
-  app.log(
-    "request",
-    json!({"method": method.as_str(), "path": uri.path(), "query": uri.query().unwrap_or(""), "ct": content_type}),
-    raw_body,
-  );
-
   let upstream = app.upstream_url();
-  let target = build_upstream_url(&upstream, uri.path(), uri.query(), &app.map);
-  let translated_body = translate_request_body(&app.map, content_type, raw_body);
+  let (target, query_replacements) = build_upstream_url(&upstream, uri.path(), uri.query(), &app.map);
+  let (translated_body, body_replacements) = translate_request_body(&app.map, content_type, raw_body);
 
-  app.log(
-    "request_to_upstream",
-    json!({"method": method.as_str(), "path": uri.path(), "ct": content_type}),
-    &translated_body,
-  );
+  let mut replacements = query_replacements;
+  replacements.extend(body_replacements);
+  print_replacements(app.verbosity, "request path", &replacements);
 
   UpstreamRequest {
     upstream,
@@ -104,40 +108,62 @@ fn prepare_upstream_request(
   }
 }
 
-fn log_upstream_status(method: &Method, uri: &Uri, upstream: &str, status: StatusCode) {
+fn print_request_line(
+  verbosity: u8,
+  method: &Method,
+  uri: &Uri,
+  status: StatusCode,
+  upstream: &str,
+) {
+  if verbosity < 1 {
+    return;
+  }
+
   eprintln!("{} {} -> {} via {}", method.as_str(), uri.path(), status, upstream);
 }
 
-fn build_upstream_url(upstream: &str, path: &str, query: Option<&str>, map: &PathMap) -> String {
+fn build_upstream_url(
+  upstream: &str,
+  path: &str,
+  query: Option<&str>,
+  map: &PathMap,
+) -> (String, Replacements) {
   let Some(query) = query else {
-    return format!("{upstream}{path}");
+    return (format!("{upstream}{path}"), Vec::new());
   };
 
   let mut out = form_urlencoded::Serializer::new(String::new());
+  let mut replacements = Vec::new();
+
   for (key, value) in form_urlencoded::parse(query.as_bytes()) {
-    let value = match map.windows_to_linux(&value) {
+    let linux = match map.windows_to_linux(&value) {
       Some(linux) if matches!(key.as_ref(), "directory" | "path" | "location[directory]") => linux,
-      _ => value.to_string(),
+      _ => {
+        out.append_pair(&key, &value);
+        continue;
+      }
     };
-    out.append_pair(&key, &value);
+
+    replacements.push((value.to_string(), linux.clone()));
+    out.append_pair(&key, &linux);
   }
 
-  format!("{upstream}{path}?{}", out.finish())
+  (format!("{upstream}{path}?{}", out.finish()), replacements)
 }
 
-fn translate_request_body(map: &PathMap, content_type: &str, body: &[u8]) -> Bytes {
+fn translate_request_body(map: &PathMap, content_type: &str, body: &[u8]) -> (Bytes, Replacements) {
   if !content_type.contains("json") || body.is_empty() {
-    return Bytes::copy_from_slice(body);
+    return (Bytes::copy_from_slice(body), Vec::new());
   }
   let Ok(mut value) = serde_json::from_slice::<Value>(body) else {
-    return Bytes::copy_from_slice(body);
+    return (Bytes::copy_from_slice(body), Vec::new());
   };
 
-  rewrite::translate_request_json(map, &mut value);
+  let replacements = rewrite::translate_request_json(map, &mut value);
 
   match serde_json::to_vec(&value) {
-    Ok(bytes) => Bytes::from(bytes),
-    Err(_) => Bytes::copy_from_slice(body),
+    Ok(bytes) => (Bytes::from(bytes), replacements),
+    Err(_) => (Bytes::copy_from_slice(body), Vec::new()),
   }
 }
 
@@ -148,10 +174,10 @@ async fn send_to_upstream(
   headers: &HeaderMap,
   body: Bytes,
 ) -> Result<reqwest::Response, reqwest::Error> {
-  let mut request = app.client.request(
-    ReqwestMethod::from_bytes(method.as_str().as_bytes()).unwrap_or(ReqwestMethod::GET),
-    target,
-  );
+  let reqwest_method =
+    ReqwestMethod::from_bytes(method.as_str().as_bytes()).unwrap_or(ReqwestMethod::GET);
+
+  let mut request = app.client.request(reqwest_method, target);
 
   for (name, value) in headers.iter() {
     if is_hop_by_hop(name.as_str()) || name.as_str().eq_ignore_ascii_case("authorization") {

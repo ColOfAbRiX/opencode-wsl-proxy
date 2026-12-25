@@ -14,8 +14,9 @@ provide everything that might help us resolve it. The "how to reproduce" is the 
 as it is the only way we have to see and catch the bug: the exact flags you started the proxy with,
 the Windows/WSL path pair involved, and the output you expected.
 
-To capture the proxy side of the problem, start it with `--debug` and attach the excerpt of the
-message log it prints on startup (redact prompts, file contents, and credentials first).
+To capture the proxy side of the problem, start it with `-v` (or `-vv`/`-vvv` for path
+replacements and message contents) and attach the stderr excerpt (redact prompts, file
+contents, and credentials first).
 
 You are welcome to try and fix your bug by submitting a pull request (see the Pull requests section
 below).

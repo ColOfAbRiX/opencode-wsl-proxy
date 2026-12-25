@@ -34,4 +34,4 @@ to <DRIVE>:\... form if needed) and what happened instead.
 
 #### Log excerpt
 
-<!-- Start the proxy with --debug and paste the matching JSON lines. -->
+<!-- Start the proxy with -v (or -vv / -vvv) and paste the matching stderr lines. -->

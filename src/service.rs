@@ -33,7 +33,8 @@ pub fn read_password(path: &Path) -> Option<String> {
 pub fn read_url(path: &Path) -> Option<String> {
   let value = read_json(path)?;
   let url = value.get("url")?.as_str()?.trim().to_owned();
-  if url.is_empty() || !url.starts_with("http://") && !url.starts_with("https://") {
+  let has_http = url.starts_with("http://") || url.starts_with("https://");
+  if url.is_empty() || !has_http {
     return None;
   }
   Some(url.trim_end_matches('/').to_owned())

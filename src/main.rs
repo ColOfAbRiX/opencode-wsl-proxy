@@ -8,20 +8,18 @@
 )]
 
 mod config;
-mod msglog;
 mod paths;
 mod proxy;
 mod reply;
 mod rewrite;
 mod service;
+mod verbose;
 
 use axum::Router;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
-use msglog::MessageLog;
 use paths::PathMap;
 use reqwest::{redirect, Client};
-use serde_json::Value;
 use std::path::PathBuf;
 use std::process::exit;
 use std::sync::Arc;
@@ -49,8 +47,7 @@ struct App {
   user: String,
   auth: AuthMode,
   map: PathMap,
-  debug: bool,
-  log: Option<MessageLog>,
+  verbosity: u8,
 }
 
 impl App {
@@ -72,12 +69,6 @@ impl App {
       }
     }
   }
-
-  fn log(&self, kind: &str, meta: Value, body: &[u8]) {
-    if let Some(log) = &self.log {
-      log.write(kind, meta, body);
-    }
-  }
 }
 
 #[tokio::main]
@@ -96,45 +87,30 @@ async fn main() {
     AuthMode::Fixed(format!("Basic {token}"))
   };
 
-  let log = match config.debug {
-    false => None,
-    true => {
-      let path = if config.log_file.is_empty() {
-        config::default_log_file()
-      } else {
-        PathBuf::from(&config.log_file)
-      };
-
-      match MessageLog::open(&path) {
-        Ok(log) => {
-          eprintln!("message log: {}", path.display());
-          Some(log)
-        }
-        Err(error) => {
-          eprintln!("cannot open log file {}: {error}", path.display());
-          exit(1);
-        }
-      }
-    }
-  };
-
-  let app = Arc::new(App {
-    client: Client::builder()
+  let client = 
+    Client::builder()
       .redirect(redirect::Policy::none())
       .build()
-      .expect("http client"),
-    upstream:
-      config
-        .upstream_given
-        .then(|| config.upstream.trim_end_matches('/').to_string()),
-    default_upstream: "http://127.0.0.1:4096".to_string(),
-    service_path: config.service_path.clone(),
-    user: config.user.clone(),
-    auth,
-    map: PathMap::detect(),
-    debug: config.debug,
-    log,
-  });
+      .expect("http client");
+
+  let upstream =
+    config
+      .upstream_given
+      .then(|| config.upstream.trim_end_matches('/').to_string());
+
+  let app = 
+    App {
+      client,
+      upstream,
+      default_upstream: "http://127.0.0.1:4096".to_string(),
+      service_path: config.service_path.clone(),
+      user: config.user.clone(),
+      auth,
+      map: PathMap::detect(),
+      verbosity: config.verbosity,
+    };
+
+  let app = Arc::new(app);
 
   let upstream_desc = match &app.upstream {
     Some(url) => format!("fixed {url}"),

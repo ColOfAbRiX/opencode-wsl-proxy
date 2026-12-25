@@ -27,13 +27,9 @@ impl PathMap {
       let mut words = line.split_whitespace();
       let _device = words.next();
       let target = words.next().unwrap_or("");
-      let letter = target.strip_prefix("/mnt/").unwrap_or("");
 
-      let mut letters = letter.chars();
-      if let (Some(ch), None) = (letters.next(), letters.next()) {
-        if ch.is_ascii_alphabetic() {
-          drives.push((ch.to_ascii_lowercase(), ch.to_ascii_uppercase()));
-        }
+      if let Some(ch) = single_drive_letter(target) {
+        drives.push((ch.to_ascii_lowercase(), ch.to_ascii_uppercase()));
       }
     }
 
@@ -173,6 +169,18 @@ impl PathMap {
     }
     None
   }
+}
+
+/// "/mnt/c" -> Some('c'); other shapes and longer names -> None.
+fn single_drive_letter(target: &str) -> Option<char> {
+  let letter = target.strip_prefix("/mnt/")?;
+  let mut letters = letter.chars();
+  let ch = letters.next()?;
+  if letters.next().is_some() || !ch.is_ascii_alphabetic() {
+    return None;
+  }
+
+  Some(ch)
 }
 
 fn strip_drive_prefix(value: &str) -> Option<(char, &str)> {

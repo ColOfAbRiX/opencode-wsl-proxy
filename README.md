@@ -22,10 +22,8 @@ With the broken rustup default (Windows toolchain active in WSL): prefix with `+
 Zero-config — follows the registered OpenCode service:
 
 ```sh
-target/release/opencode-wsl-proxy --debug
+target/release/opencode-wsl-proxy -v
 ```
-
-`--debug` writes every message to the default log file (`~/.local/state/opencode-wsl-proxy/messages.jsonl`); `--log <FILE>` only moves that file.
 
 Or fixed endpoints — a dedicated server:
 
@@ -36,7 +34,7 @@ OPENCODE_SERVER_USERNAME=opencode OPENCODE_SERVER_PASSWORD=choose-a-password \
 
 # terminal 2: proxy
 target/release/opencode-wsl-proxy \
-  --upstream http://127.0.0.1:4096 --password choose-a-password --debug
+  --upstream http://127.0.0.1:4096 --password choose-a-password -v
 ```
 
 ## Options
@@ -48,22 +46,23 @@ target/release/opencode-wsl-proxy \
 | `--user <NAME>` | `opencode` | Upstream Basic auth user |
 | `--password <PW>` | see order below | Upstream Basic auth password |
 | `--service-file <PATH>` | `$XDG_STATE_HOME/opencode/service.json` or `$HOME/.local/state/opencode/service.json` | Registration file for URL and password fallback |
-| `--log <FILE>` | `$XDG_STATE_HOME/opencode-wsl-proxy/messages.jsonl`, else `$HOME/.local/state/opencode-wsl-proxy/messages.jsonl` | Message log location; only changes the default — logging is enabled by `--debug` |
-| `--debug` | off | Write every message to the log file and print one status line per request on stderr |
+| `-v`, `-vv`, `-vvv` | quiet | stderr verbosity: `-v` one line per request; `-vv` also path replacements; `-vvv` also request/response contents |
 | `--help` | | Usage |
 
 **Order:** explicit `--upstream` / `--password` win; otherwise `.url` and `.password` come from the registration file, both re-read on every request — a service restart on a new port or with a new password needs no proxy restart. A fresh `opencode serve` started without an explicit password generates its own random one (printed as `server password ...` on its stdout), which the fallback cannot know.
 
-## Debug log (`--debug`)
+## Verbosity
 
-Enabled by `--debug`; `--log <FILE>` only changes the location (parent directories are created).
-JSON lines, one entry per message:
+Everything goes to stderr (journald captures it); stdout stays silent.
 
-- `request` / `request_to_upstream` — Varro's message before and after translation
-- `response_from_upstream` / `response` — OpenCode's reply before and after translation
-- `sse` — every event line sent to Varro
+| Level | Output |
+| --- | --- |
+| (none) | no per-request output — startup and shutdown lines only |
+| `-v` | one line per request: `GET /api/session/ses_... -> 200 OK via http://127.0.0.1:49374` |
+| `-vv` | also every path replacement, both directions: `  request path: C:\... -> /mnt/c/...` / `  response path: /mnt/c/... -> C:\...` |
+| `-vvv` | also request and response bodies (SSE event lines included), cut at 128 KiB with `...(truncated)` |
 
-Bodies are cut at 128 KiB (`"truncated": true`). Reproduce the problem, then share the log file.
+Flags are repeatable (`-v -v` equals `-vv`).
 
 ## Varro (Windows VS Code user settings)
 
@@ -88,12 +87,11 @@ Reload the VS Code window. WSL2 mirrored networking must be on (`.wslconfig`: `n
 The binary follows standard Linux conventions, ready for a systemd unit:
 
 - stdout stays silent at runtime; only `--help` and `--version` print to it.
-- All diagnostics (startup, `--debug` status lines, shutdown, errors) go to stderr without
+- All diagnostics (startup, per-request lines, shutdown, errors) go to stderr without
   timestamps — journald adds its own.
 - Exit codes: `0` success, `1` runtime error, `2` usage error; SIGINT/SIGTERM shut down
   gracefully with exit `0`.
-- No log files by default: run under systemd and the journal captures stderr. The message log is
-  opt-in via `--debug`, and `--log -` writes it to stderr as JSON lines instead of a file.
+- No log files: stderr is the log (systemd journal captures it); raise detail with `-v`/`-vv`/`-vvv`.
 
 ## Contributing
 
