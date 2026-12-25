@@ -36,10 +36,11 @@ OPTIONS:
     --service-file <PATH> service.json used for the password fallback
                           (default: $XDG_STATE_HOME/opencode/service.json
                                     or $HOME/.local/state/opencode/service.json)
-    -v, -vv, -vvv         stderr verbosity (repeatable):
-                            -v    one line per request
-                            -vv   also path replacements
-                            -vvv  also request and response contents
+    -v, -vv, -vvv, -vvvv stderr verbosity (repeatable):
+                            -v     one line per request
+                            -vv    also path replacements, shortened to one line
+                            -vvv   also full path replacements
+                            -vvvv  also request and response contents
     --help                show this help
     --version, -V         print the version and exit
 
@@ -84,7 +85,7 @@ pub fn parse_args() -> Config {
         exit(0);
       }
       other => match verbosity_flag(other) {
-        Some(level) => config.verbosity = config.verbosity.saturating_add(level).min(3),
+        Some(level) => config.verbosity = config.verbosity.saturating_add(level).min(4),
         None => {
           eprintln!("unknown argument: {other}");
           print_help();
@@ -103,14 +104,14 @@ pub fn parse_args() -> Config {
   config
 }
 
-/// "-v" -> 1, "-vv" -> 2, "-vvv" -> 3; anything else -> None.
+/// "-v" -> 1, "-vv" -> 2, "-vvv" -> 3, "-vvvv" -> 4; anything else -> None.
 fn verbosity_flag(arg: &str) -> Option<u8> {
   let dashes = arg.strip_prefix('-')?;
   if dashes.is_empty() || !dashes.chars().all(|ch| ch == 'v') {
     return None;
   }
 
-  Some(dashes.len().min(3) as u8)
+  Some(dashes.len().min(4) as u8)
 }
 
 fn resolve_service_file(service_file_arg: String) -> PathBuf {

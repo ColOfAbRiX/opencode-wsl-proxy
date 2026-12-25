@@ -17,8 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Logging replaced: `--debug` and the JSON-lines `--log` file are gone. Verbosity is incremental on
-  stderr: `-v` one line per request (`GET /path -> 200 OK via http://...`), `-vv` also path
-  replacements, `-vvv` also request and response contents.
+  stderr: `-v` one line per request (`GET /path -> 200 OK via http://...`), `-vv` also shortened
+  single-line path replacements, `-vvv` full path replacements, `-vvvv` also request and response
+  contents.
+- Existing Linux paths outside `/mnt` (`/tmp/...`) translate to `\\wsl.localhost\<distro>\...` in
+  whole response string values.
+- Embedded path translation: `file:` URLs become canonical `file:///C:/...`, paths with spaces
+  extend while the file exists, and left boundaries prevent mid-word `/mnt/` matches.
+- Ignore overruns of the extension window and non-char-boundary slicing in embedded path translation.
 - Two-space indentation (`rustfmt.toml` `tab_spaces = 2`), hand-formatted, rustfmt not run.
 
 ## [0.1.0] - 2026-12-24

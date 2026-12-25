@@ -4,7 +4,7 @@ Path-translating reverse proxy between a native Windows VS Code client and an Op
 
 - Listens on `127.0.0.1:4097`; with no flags it follows the registered OpenCode service (`.url` and `.password` from service.json, re-read on every request), with fallback port 4096.
 - Requests: whole-string Windows paths (`C:\Users\...`, `\\wsl.localhost\<distro>\...`) become Linux paths (`/mnt/c/Users/...`), in JSON bodies and in query params `directory`, `path`, `location[directory]`.
-- Responses (JSON and SSE): Linux paths under `/mnt/<drive>` become Windows paths (`C:\...`), including paths embedded in tool output and diffs.
+- Responses (JSON and SSE): Linux paths under `/mnt/<drive>` become Windows paths (`C:\...`), including paths embedded in tool output and diffs. Whole-string values that are existing Linux paths outside `/mnt` (e.g. `/tmp/...`) become `\\wsl.localhost\<distro>\...`.
 - Injects upstream Basic auth, so the Windows extension host needs no credentials.
 - OpenCode's own port and database are untouched; sessions keep Linux paths in the database.
 
@@ -46,7 +46,7 @@ target/release/opencode-wsl-proxy \
 | `--user <NAME>` | `opencode` | Upstream Basic auth user |
 | `--password <PW>` | see order below | Upstream Basic auth password |
 | `--service-file <PATH>` | `$XDG_STATE_HOME/opencode/service.json` or `$HOME/.local/state/opencode/service.json` | Registration file for URL and password fallback |
-| `-v`, `-vv`, `-vvv` | quiet | stderr verbosity: `-v` one line per request; `-vv` also path replacements; `-vvv` also request/response contents |
+| `-v`, `-vv`, `-vvv`, `-vvvv` | quiet | stderr verbosity: `-v` one line per request; `-vv` also shortened path replacements; `-vvv` full path replacements; `-vvvv` also request/response contents |
 | `--help` | | Usage |
 
 **Order:** explicit `--upstream` / `--password` win; otherwise `.url` and `.password` come from the registration file, both re-read on every request — a service restart on a new port or with a new password needs no proxy restart. A fresh `opencode serve` started without an explicit password generates its own random one (printed as `server password ...` on its stdout), which the fallback cannot know.
@@ -59,8 +59,9 @@ Everything goes to stderr (journald captures it); stdout stays silent.
 | --- | --- |
 | (none) | no per-request output — startup and shutdown lines only |
 | `-v` | one line per request: `GET /api/session/ses_... -> 200 OK via http://127.0.0.1:49374` |
-| `-vv` | also every path replacement, both directions: `  request path: C:\... -> /mnt/c/...` / `  response path: /mnt/c/... -> C:\...` |
-| `-vvv` | also request and response bodies (SSE event lines included), cut at 128 KiB with `...(truncated)` |
+| `-vv` | also every path replacement, both directions, one line each: `  request path: C:\... -> /mnt/c/...` / `  response path: /mnt/c/... -> C:\...`; newlines escaped and each side cut at 300 chars with `…(+N chars)` |
+| `-vvv` | full path replacements (may span lines, complete JSON content) |
+| `-vvvv` | also request and response bodies (SSE event lines included), cut at 128 KiB with `...(truncated)` |
 
 Flags are repeatable (`-v -v` equals `-vv`).
 
@@ -84,7 +85,7 @@ The binary follows standard Linux conventions, ready for a systemd unit:
   timestamps — journald adds its own.
 - Exit codes: `0` success, `1` runtime error, `2` usage error; SIGINT/SIGTERM shut down
   gracefully with exit `0`.
-- No log files: stderr is the log (systemd journal captures it); raise detail with `-v`/`-vv`/`-vvv`.
+- No log files: stderr is the log (systemd journal captures it); raise detail with `-v`/`-vv`/`-vvv`/`-vvvv`.
 
 ## Contributing
 
