@@ -20,7 +20,7 @@ pub struct Config {
 #[allow(clippy::print_stdout)] // help text goes to stdout by contract
 pub fn print_help() {
   println!(
-    "opencode-wsl-proxy - translate Windows/WSL paths between Varro and an OpenCode server
+    "opencode-wsl-proxy - translate Windows/WSL paths between a Windows VS Code client and an OpenCode server
 
 USAGE:
     opencode-wsl-proxy [OPTIONS]

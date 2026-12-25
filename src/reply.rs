@@ -1,4 +1,4 @@
-//! Sends the OpenCode reply back to Varro, translating paths on the way.
+//! Sends the OpenCode reply back to the client, translating paths on the way.
 
 use crate::rewrite::{self, Replacements};
 use crate::verbose::{print_body, print_replacements};

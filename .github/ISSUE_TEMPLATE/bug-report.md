@@ -11,13 +11,13 @@ OS type and version:
 WSL distribution and version (if applicable):
 `opencode-wsl-proxy` version (commit or tag):
 OpenCode version (`opencode --version`):
-Varro version (if applicable):
+Client version (if applicable):
 
 #### Configuration
 
 Command line used to start the proxy:
 
-Varro settings (`varro.server.*`):
+Client settings:
 
 #### Steps
 

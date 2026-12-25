@@ -1,6 +1,6 @@
 # opencode-wsl-proxy
 
-Path-translating reverse proxy between a native Windows VS Code / Varro client and an OpenCode server running in WSL.
+Path-translating reverse proxy between a native Windows VS Code client and an OpenCode server running in WSL.
 
 - Listens on `127.0.0.1:4097`; with no flags it follows the registered OpenCode service (`.url` and `.password` from service.json, re-read on every request), with fallback port 4096.
 - Requests: whole-string Windows paths (`C:\Users\...`, `\\wsl.localhost\<distro>\...`) become Linux paths (`/mnt/c/Users/...`), in JSON bodies and in query params `directory`, `path`, `location[directory]`.
@@ -64,16 +64,9 @@ Everything goes to stderr (journald captures it); stdout stays silent.
 
 Flags are repeatable (`-v -v` equals `-vv`).
 
-## Varro (Windows VS Code user settings)
+## VS Code (Windows user settings)
 
-```json
-{
-  "varro.server.autoStart": false,
-  "varro.server.port": 4097
-}
-```
-
-Reload the VS Code window. WSL2 mirrored networking must be on (`.wslconfig`: `networkingMode=mirrored`).
+Configure the OpenCode client extension to use port `4097` with auto-start disabled, then reload the VS Code window. WSL2 mirrored networking must be on (`.wslconfig`: `networkingMode=mirrored`).
 
 ## Limitations
 

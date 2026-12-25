@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Initial release: reverse proxy that translates Windows and WSL paths between a native Windows
-  Varro (VS Code) client and an OpenCode server running in WSL.
+  VS Code client and an OpenCode server running in WSL.
 - JSON and SSE path translation in both directions, including paths embedded in tool output.
 - Upstream discovery: URL and password re-read from the OpenCode service registration file on every
   request (explicit `--upstream` / `--password` flags win).

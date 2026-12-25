@@ -1,4 +1,4 @@
-//! Receives Varro requests, translates paths, forwards them to OpenCode.
+//! Receives client requests, translates paths, forwards them to OpenCode.
 
 use crate::reply::{finish_buffered_reply, finish_event_stream, lowercased_header, text_response};
 use crate::rewrite::{self, Replacements};
@@ -27,7 +27,7 @@ pub async fn handle_request(
   headers: HeaderMap,
   body: Body,
 ) -> Response {
-  // 1. Read the request body Varro sent to us.
+  // 1. Read the request body the client sent to us.
   let raw_body = match to_bytes(body, usize::MAX).await {
     Ok(bytes) => bytes,
     Err(error) => {
