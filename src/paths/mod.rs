@@ -1,5 +1,8 @@
 //! Path translation between Windows and WSL.
 
+use std::env;
+use std::fs;
+
 /// Knows which Windows drives are mounted under /mnt (for example /mnt/c -> C:).
 pub struct PathMap {
     /// (lowercase Linux letter, uppercase Windows drive letter)
@@ -11,19 +14,21 @@ pub struct PathMap {
 impl PathMap {
     /// Reads the mounts from /proc/mounts and the distribution name from the environment.
     pub fn detect() -> PathMap {
-        let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
-        let distro = std::env::var("WSL_DISTRO_NAME").unwrap_or_default();
+        let mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
+        let distro = env::var("WSL_DISTRO_NAME").unwrap_or_default();
         PathMap::from_mounts(&mounts).with_distro(&distro)
     }
 
     /// Keeps only mount points shaped like a single drive letter: /mnt/c, /mnt/d, ...
     pub fn from_mounts(mounts: &str) -> PathMap {
         let mut drives = Vec::new();
+
         for line in mounts.lines() {
             let mut words = line.split_whitespace();
             let _device = words.next();
             let target = words.next().unwrap_or("");
             let letter = target.strip_prefix("/mnt/").unwrap_or("");
+
             let mut letters = letter.chars();
             if let (Some(ch), None) = (letters.next(), letters.next()) {
                 if ch.is_ascii_alphabetic() {
@@ -31,8 +36,10 @@ impl PathMap {
                 }
             }
         }
+
         drives.sort();
         drives.dedup();
+
         PathMap { drives, wsl_distro: String::new() }
     }
 
@@ -48,12 +55,15 @@ impl PathMap {
         if let Some(rest) = self.strip_wsl_unc(value) {
             return Some(format!("/{rest}"));
         }
+
         // Normal drive path: C:\... or C:/...
         let rest = strip_drive_prefix(value)?;
         let drive = rest.0;
         let tail = rest.1;
+
         let letter = self.linux_letter_for_drive(drive)?;
         let tail = tail.replace('\\', "/");
+
         Some(format!("/mnt/{letter}/{tail}"))
     }
 
@@ -64,11 +74,13 @@ impl PathMap {
         let letter = chars.next()?;
         let drive = self.windows_drive_for_letter(letter)?;
         let after_letter = chars.as_str();
+
         let tail = match after_letter.strip_prefix('/') {
             Some(tail) => format!("{drive}:\\{}", tail.replace('/', "\\")),
             None if after_letter.is_empty() => format!("{drive}:\\"),
             None => return None,
         };
+
         Some(tail)
     }
 
@@ -77,11 +89,14 @@ impl PathMap {
         if !text.contains("/mnt/") {
             return text.to_owned();
         }
+
         let mut result = String::with_capacity(text.len());
         let mut rest = text;
+
         while let Some(found) = rest.find("/mnt/") {
             let (before, tail) = rest.split_at(found);
             result.push_str(before);
+
             match self.translate_one_path(tail) {
                 Some((windows_path, consumed)) => {
                     result.push_str(&windows_path);
@@ -93,7 +108,9 @@ impl PathMap {
                 }
             }
         }
+
         result.push_str(rest);
+
         result
     }
 
@@ -122,6 +139,7 @@ impl PathMap {
         let letter = text[letter_pos..].chars().next()?;
         let after_letter = letter_pos + letter.len_utf8();
         let next = text[after_letter..].chars().next();
+
         // Must look like /mnt/c/... or end right after the letter; /mnt/cdrom must not match.
         let boundary_ok = match next {
             None => true,
@@ -130,10 +148,13 @@ impl PathMap {
         if !boundary_ok || self.windows_drive_for_letter(letter).is_none() {
             return None;
         }
+
         let end = path_length(&text[after_letter..]);
         let end = after_letter + end;
+
         let path = &text[..end];
         let windows = self.linux_to_windows(path)?;
+
         Some((windows, end))
     }
 
@@ -141,6 +162,7 @@ impl PathMap {
         if self.wsl_distro.is_empty() {
             return None;
         }
+
         for prefix in ["\\\\wsl.localhost\\", "\\\\wsl$\\"] {
             let Some(rest) = value.strip_prefix(prefix) else { continue };
             let rest = rest.replace('\\', "/");

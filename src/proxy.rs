@@ -1,14 +1,16 @@
 //! Receives Varro requests, translates paths, forwards them to OpenCode.
 
-use axum::body::{Body, Bytes};
-use axum::extract::State;
-use axum::http::{HeaderMap, Method, StatusCode, Uri};
-use axum::response::Response;
 use crate::reply::{finish_buffered_reply, finish_event_stream, lowercased_header, text_response};
 use crate::rewrite;
 use crate::{App, PathMap};
-use serde_json::json;
+use axum::body::{to_bytes, Body, Bytes};
+use axum::extract::State;
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::response::Response;
+use reqwest::Method as ReqwestMethod;
+use serde_json::{json, Value};
 use std::sync::Arc;
+use url::form_urlencoded;
 
 /// The request as it will be sent to OpenCode: chosen URL, target URL, translated body.
 struct UpstreamRequest {
@@ -25,7 +27,7 @@ pub async fn handle_request(
     body: Body,
 ) -> Response {
     // 1. Read the request body Varro sent to us.
-    let raw_body = match axum::body::to_bytes(body, usize::MAX).await {
+    let raw_body = match to_bytes(body, usize::MAX).await {
         Ok(bytes) => bytes,
         Err(error) => {
             return text_response(
@@ -34,6 +36,7 @@ pub async fn handle_request(
             )
         }
     };
+
     let content_type = lowercased_header(&headers, "content-type");
 
     // 2. Translate Windows paths in query parameters and in the JSON body.
@@ -83,14 +86,17 @@ fn prepare_upstream_request(
         json!({"method": method.as_str(), "path": uri.path(), "query": uri.query().unwrap_or(""), "ct": content_type}),
         raw_body,
     );
+
     let upstream = app.upstream_url();
     let target = build_upstream_url(&upstream, uri.path(), uri.query(), &app.map);
     let translated_body = translate_request_body(&app.map, content_type, raw_body);
+
     app.log(
         "request_to_upstream",
         json!({"method": method.as_str(), "path": uri.path(), "ct": content_type}),
         &translated_body,
     );
+
     UpstreamRequest {
         upstream,
         target,
@@ -106,14 +112,16 @@ fn build_upstream_url(upstream: &str, path: &str, query: Option<&str>, map: &Pat
     let Some(query) = query else {
         return format!("{upstream}{path}");
     };
-    let mut out = url::form_urlencoded::Serializer::new(String::new());
-    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
+
+    let mut out = form_urlencoded::Serializer::new(String::new());
+    for (key, value) in form_urlencoded::parse(query.as_bytes()) {
         let value = match map.windows_to_linux(&value) {
             Some(linux) if matches!(key.as_ref(), "directory" | "path" | "location[directory]") => linux,
             _ => value.to_string(),
         };
         out.append_pair(&key, &value);
     }
+
     format!("{upstream}{path}?{}", out.finish())
 }
 
@@ -121,10 +129,12 @@ fn translate_request_body(map: &PathMap, content_type: &str, body: &[u8]) -> Byt
     if !content_type.contains("json") || body.is_empty() {
         return Bytes::copy_from_slice(body);
     }
-    let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(body) else {
+    let Ok(mut value) = serde_json::from_slice::<Value>(body) else {
         return Bytes::copy_from_slice(body);
     };
+
     rewrite::translate_request_json(map, &mut value);
+
     match serde_json::to_vec(&value) {
         Ok(bytes) => Bytes::from(bytes),
         Err(_) => Bytes::copy_from_slice(body),
@@ -139,18 +149,21 @@ async fn send_to_upstream(
     body: Bytes,
 ) -> Result<reqwest::Response, reqwest::Error> {
     let mut request = app.client.request(
-        reqwest::Method::from_bytes(method.as_str().as_bytes()).unwrap_or(reqwest::Method::GET),
+        ReqwestMethod::from_bytes(method.as_str().as_bytes()).unwrap_or(ReqwestMethod::GET),
         target,
     );
+
     for (name, value) in headers.iter() {
         if is_hop_by_hop(name.as_str()) || name.as_str().eq_ignore_ascii_case("authorization") {
             continue;
         }
         request = request.header(name.as_str(), value.as_bytes());
     }
+
     if let Some(header) = app.auth_header() {
         request = request.header("authorization", header);
     }
+
     request.body(body).send().await
 }
 

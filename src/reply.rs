@@ -5,13 +5,14 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use crate::rewrite;
 use crate::App;
-use futures_util::StreamExt;
-use serde_json::json;
+use futures_util::{stream, Stream, StreamExt};
+use serde_json::{json, Value};
+use std::io;
 use std::pin::Pin;
 use std::sync::Arc;
 
 /// Upstream body stream that carries SSE events.
-type UpstreamStream = Pin<Box<dyn futures_util::Stream<Item = reqwest::Result<Bytes>> + Send>>;
+type UpstreamStream = Pin<Box<dyn Stream<Item = reqwest::Result<Bytes>> + Send>>;
 
 pub fn finish_event_stream(
     app: Arc<App>,
@@ -25,7 +26,9 @@ pub fn finish_event_stream(
         json!({"status": status.as_u16(), "ct": content_type}),
         b"begin event-stream",
     );
+
     let stream = sse_stream(Box::pin(upstream_response.bytes_stream()), app);
+
     response_with_headers(status, response_headers, Body::from_stream(stream))
 }
 
@@ -45,17 +48,21 @@ pub async fn finish_buffered_reply(
             )
         }
     };
+
     app.log(
         "response_from_upstream",
         json!({"status": status.as_u16(), "ct": content_type}),
         &raw_response,
     );
+
     let translated_body = translate_response_body(&app.map, &content_type, &raw_response);
+
     app.log(
         "response",
         json!({"status": status.as_u16(), "ct": content_type}),
         &translated_body,
     );
+
     response_with_headers(status, &response_headers, Body::from(translated_body))
 }
 
@@ -79,10 +86,12 @@ fn translate_response_body(map: &crate::PathMap, content_type: &str, body: &[u8]
     if !content_type.contains("json") || body.is_empty() {
         return Bytes::copy_from_slice(body);
     }
-    let Ok(mut value) = serde_json::from_slice::<serde_json::Value>(body) else {
+    let Ok(mut value) = serde_json::from_slice::<Value>(body) else {
         return Bytes::copy_from_slice(body);
     };
+
     rewrite::translate_response_json(map, &mut value);
+
     match serde_json::to_vec(&value) {
         Ok(bytes) => Bytes::from(bytes),
         Err(_) => Bytes::copy_from_slice(body),
@@ -111,20 +120,22 @@ fn response_with_headers(status: StatusCode, headers: &HeaderMap, body: Body) ->
 fn sse_stream(
     upstream: UpstreamStream,
     app: Arc<App>,
-) -> impl futures_util::Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static {
+) -> impl Stream<Item = Result<Bytes, io::Error>> + Send + 'static {
     struct SseBuffer {
         upstream: UpstreamStream,
         app: Arc<App>,
         buffered: Vec<u8>,
         finished: bool,
     }
+
     let buffer = SseBuffer {
         upstream,
         app,
         buffered: Vec::new(),
         finished: false,
     };
-    futures_util::stream::unfold(buffer, |mut buffer| async move {
+
+    stream::unfold(buffer, |mut buffer| async move {
         loop {
             // Wait until a full line (or the end of the stream) has arrived.
             let newline_at = buffer.buffered.iter().position(|b| *b == b'\n');
@@ -136,6 +147,7 @@ fn sse_stream(
                 None if buffer.finished => return None,
                 None => None,
             };
+
             let line = match ready_index {
                 Some(index) => take_line(&mut buffer.buffered, index),
                 None => {
@@ -146,7 +158,7 @@ fn sse_stream(
                         }
                         Some(Err(error)) => {
                             buffer.finished = true;
-                            return Some((Err(std::io::Error::other(error)), buffer));
+                            return Some((Err(io::Error::other(error)), buffer));
                         }
                         None => {
                             buffer.finished = true;
@@ -158,10 +170,12 @@ fn sse_stream(
 
             let translated = rewrite::translate_sse_line(&buffer.app.map, &line);
             buffer.app.log("sse", json!({}), translated.as_bytes());
+
             let mut output = translated;
             if newline_at.is_some() {
                 output.push('\n');
             }
+
             return Some((Ok(Bytes::from(output)), buffer));
         }
     })
@@ -169,11 +183,13 @@ fn sse_stream(
 
 fn take_line(buffered: &mut Vec<u8>, index: usize) -> String {
     let mut bytes: Vec<u8> = buffered.drain(..=index).collect();
+
     if bytes.last() == Some(&b'\n') {
         bytes.pop();
     }
     if bytes.last() == Some(&b'\r') {
         bytes.pop();
     }
+
     String::from_utf8_lossy(&bytes).into_owned()
 }

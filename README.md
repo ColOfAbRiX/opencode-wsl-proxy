@@ -83,6 +83,18 @@ Reload the VS Code window. WSL2 mirrored networking must be on (`.wslconfig`: `n
 - Mount map is read from `/proc/mounts` at startup; mount changes need a restart.
 - WebSocket upgrades (pty/browser tunnels) are not proxied.
 
+## Logging conventions
+
+The binary follows standard Linux conventions, ready for a systemd unit:
+
+- stdout stays silent at runtime; only `--help` and `--version` print to it.
+- All diagnostics (startup, `--debug` status lines, shutdown, errors) go to stderr without
+  timestamps — journald adds its own.
+- Exit codes: `0` success, `1` runtime error, `2` usage error; SIGINT/SIGTERM shut down
+  gracefully with exit `0`.
+- No log files by default: run under systemd and the journal captures stderr. The message log is
+  opt-in via `--debug`, and `--log -` writes it to stderr as JSON lines instead of a file.
+
 ## Contributing
 
 See [CONTRIBUTING.md](.github/CONTRIBUTING.md). By participating you agree to the

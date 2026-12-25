@@ -11,27 +11,36 @@ mod rewrite;
 mod service;
 
 use axum::Router;
+use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine;
 use msglog::MessageLog;
 use paths::PathMap;
+use reqwest::{redirect, Client};
+use serde_json::Value;
+use std::path::PathBuf;
+use std::process::exit;
 use std::sync::Arc;
+use tokio::net::TcpListener;
+use tokio::signal::ctrl_c;
+#[cfg(unix)]
+use tokio::signal::unix::{signal, SignalKind};
 
 /// Where the upstream Basic auth header comes from.
 enum AuthMode {
     /// Prebuilt "Basic ..." header; empty means "send no auth".
     Fixed(String),
     /// Read `.password` from the service registration file on every request.
-    FromServiceFile(std::path::PathBuf),
+    FromServiceFile(PathBuf),
 }
 
 /// Shared proxy state handed to every request.
 struct App {
-    client: reqwest::Client,
+    client: Client,
     /// Explicit --upstream; None means "follow service.json on every request".
     upstream: Option<String>,
     /// Used when service.json cannot be read.
     default_upstream: String,
-    service_path: std::path::PathBuf,
+    service_path: PathBuf,
     user: String,
     auth: AuthMode,
     map: PathMap,
@@ -53,15 +62,13 @@ impl App {
             AuthMode::Fixed(header) => Some(header.clone()),
             AuthMode::FromServiceFile(path) => {
                 let password = service::read_password(path)?;
-                let token =
-                    base64::engine::general_purpose::STANDARD
-                        .encode(format!("{}:{password}", self.user));
+                let token = BASE64_STANDARD.encode(format!("{}:{password}", self.user));
                 Some(format!("Basic {token}"))
             }
         }
     }
 
-    fn log(&self, kind: &str, meta: serde_json::Value, body: &[u8]) {
+    fn log(&self, kind: &str, meta: Value, body: &[u8]) {
         if let Some(log) = &self.log {
             log.write(kind, meta, body);
         }
@@ -71,6 +78,7 @@ impl App {
 #[tokio::main]
 async fn main() {
     let config = config::parse_args();
+
     let auth = if config.password.is_empty() {
         eprintln!(
             "password: read from {} on every request",
@@ -78,18 +86,19 @@ async fn main() {
         );
         AuthMode::FromServiceFile(config.service_path.clone())
     } else {
-        let token =
-            base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", config.user, config.password));
+        let token = BASE64_STANDARD.encode(format!("{}:{}", config.user, config.password));
         AuthMode::Fixed(format!("Basic {token}"))
     };
+
     let log = match config.debug {
         false => None,
         true => {
             let path = if config.log_file.is_empty() {
                 config::default_log_file()
             } else {
-                std::path::PathBuf::from(&config.log_file)
+                PathBuf::from(&config.log_file)
             };
+
             match MessageLog::open(&path) {
                 Ok(log) => {
                     eprintln!("message log: {}", path.display());
@@ -97,14 +106,15 @@ async fn main() {
                 }
                 Err(error) => {
                     eprintln!("cannot open log file {}: {error}", path.display());
-                    std::process::exit(1);
+                    exit(1);
                 }
             }
         }
     };
+
     let app = Arc::new(App {
-        client: reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
+        client: Client::builder()
+            .redirect(redirect::Policy::none())
             .build()
             .expect("http client"),
         upstream:
@@ -128,13 +138,43 @@ async fn main() {
             app.default_upstream
         ),
     };
+
     eprintln!("listening on {} -> {}", config.listen, upstream_desc);
+
     let router = Router::new().fallback(proxy::handle_request).with_state(app);
-    let listener =
-        tokio::net::TcpListener::bind(config.listen.as_str())
-            .await
-            .expect("cannot bind listen address");
-    if let Err(error) = axum::serve(listener, router).await {
+
+    let listener = match TcpListener::bind(config.listen.as_str()).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("cannot listen on {}: {error}", config.listen);
+            exit(1);
+        }
+    };
+
+    if let Err(error) = axum::serve(listener, router)
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+    {
         eprintln!("server error: {error}");
     }
+}
+
+/// Waits for SIGINT (Ctrl+C) or SIGTERM (systemd stop), then exits cleanly.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        let mut sigterm = signal(SignalKind::terminate()).expect("SIGTERM handler");
+
+        tokio::select! {
+            _ = ctrl_c() => {}
+            _ = sigterm.recv() => {}
+        }
+    }
+
+    #[cfg(not(unix))]
+    {
+        let _ = ctrl_c().await;
+    }
+
+    eprintln!("shutting down");
 }

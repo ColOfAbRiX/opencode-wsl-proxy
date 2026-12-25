@@ -3,14 +3,16 @@
 //! File shape (written by `opencode serve --service`):
 //! `{"id": "...", "version": "2.6.6", "url": "http://127.0.0.1:49374", "pid": 123, "password": "..."}`
 
+use std::env;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Default registration file: `$XDG_STATE_HOME/opencode/service.json`,
 /// or `$HOME/.local/state/opencode/service.json`.
 pub fn default_service_file() -> PathBuf {
-    let state_dir = match std::env::var("XDG_STATE_HOME") {
+    let state_dir = match env::var("XDG_STATE_HOME") {
         Ok(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".local/state"),
+        _ => PathBuf::from(env::var("HOME").unwrap_or_default()).join(".local/state"),
     };
     state_dir.join("opencode").join("service.json")
 }
@@ -38,7 +40,7 @@ pub fn read_url(path: &Path) -> Option<String> {
 }
 
 fn read_json(path: &Path) -> Option<serde_json::Value> {
-    let text = std::fs::read_to_string(path).ok()?;
+    let text = fs::read_to_string(path).ok()?;
     serde_json::from_str(&text).ok()
 }
 
@@ -48,17 +50,17 @@ mod tests {
 
     #[test]
     fn reads_password_from_registration_file() {
-        let path = std::env::temp_dir().join("opencode-wsl-proxy-service-test.json");
-        std::fs::write(&path, r#"{"url":"http://127.0.0.1:49374","password":"secret123"}"#).unwrap();
+        let path = env::temp_dir().join("opencode-wsl-proxy-service-test.json");
+        fs::write(&path, r#"{"url":"http://127.0.0.1:49374","password":"secret123"}"#).unwrap();
         let expected = Some("secret123".to_string());
         let actual = read_password(&path);
-        std::fs::remove_file(&path).ok();
+        fs::remove_file(&path).ok();
         assert_eq!(actual, expected);
     }
 
     #[test]
     fn missing_registration_file_gives_no_password() {
-        let path = std::env::temp_dir().join("opencode-wsl-proxy-missing.json");
+        let path = env::temp_dir().join("opencode-wsl-proxy-missing.json");
         let expected = None;
         let actual = read_password(&path);
         assert_eq!(actual, expected);
@@ -66,31 +68,31 @@ mod tests {
 
     #[test]
     fn broken_registration_file_gives_no_password() {
-        let path = std::env::temp_dir().join("opencode-wsl-proxy-broken.json");
-        std::fs::write(&path, "not json").unwrap();
+        let path = env::temp_dir().join("opencode-wsl-proxy-broken.json");
+        fs::write(&path, "not json").unwrap();
         let expected = None;
         let actual = read_password(&path);
-        std::fs::remove_file(&path).ok();
+        fs::remove_file(&path).ok();
         assert_eq!(actual, expected);
     }
 
     #[test]
     fn reads_url_from_registration_file() {
-        let path = std::env::temp_dir().join("opencode-wsl-proxy-url.json");
-        std::fs::write(&path, r#"{"url":"http://127.0.0.1:49374/","password":"x"}"#).unwrap();
+        let path = env::temp_dir().join("opencode-wsl-proxy-url.json");
+        fs::write(&path, r#"{"url":"http://127.0.0.1:49374/","password":"x"}"#).unwrap();
         let expected = Some("http://127.0.0.1:49374".to_string());
         let actual = read_url(&path);
-        std::fs::remove_file(&path).ok();
+        fs::remove_file(&path).ok();
         assert_eq!(actual, expected);
     }
 
     #[test]
     fn non_http_url_gives_none() {
-        let path = std::env::temp_dir().join("opencode-wsl-proxy-badurl.json");
-        std::fs::write(&path, r#"{"url":"not-a-url"}"#).unwrap();
+        let path = env::temp_dir().join("opencode-wsl-proxy-badurl.json");
+        fs::write(&path, r#"{"url":"not-a-url"}"#).unwrap();
         let expected = None;
         let actual = read_url(&path);
-        std::fs::remove_file(&path).ok();
+        fs::remove_file(&path).ok();
         assert_eq!(actual, expected);
     }
 }
