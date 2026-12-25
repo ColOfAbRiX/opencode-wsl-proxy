@@ -82,3 +82,12 @@ Reload the VS Code window. WSL2 mirrored networking must be on (`.wslconfig`: `n
 - Embedded path translation stops at whitespace/quotes/brackets; paths containing those characters convert only when the whole string is the path.
 - Mount map is read from `/proc/mounts` at startup; mount changes need a restart.
 - WebSocket upgrades (pty/browser tunnels) are not proxied.
+
+## Contributing
+
+See [CONTRIBUTING.md](.github/CONTRIBUTING.md). By participating you agree to the
+[Code of Conduct](.github/CODE_OF_CONDUCT.md).
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -2,6 +2,11 @@
 name = "opencode-wsl-proxy"
 version = "0.1.0"
 edition = "2021"
+description = "Reverse proxy that translates Windows/WSL paths between Varro (VS Code) and an OpenCode server running in WSL"
+license = "MIT"
+readme = "README.md"
+keywords = ["proxy", "opencode", "varro", "wsl", "vscode"]
+categories = ["command-line-utilities", "development-tools"]
 
 [dependencies]
 axum = "0.8"

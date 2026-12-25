@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-24
+
+### Added
+
+- Initial release: reverse proxy that translates Windows and WSL paths between a native Windows
+  Varro (VS Code) client and an OpenCode server running in WSL.
+- JSON and SSE path translation in both directions, including paths embedded in tool output.
+- Upstream discovery: URL and password re-read from the OpenCode service registration file on every
+  request (explicit `--upstream` / `--password` flags win).
+- Upstream Basic auth injection so the Windows extension host needs no credentials.
+- `--debug` message log (JSON lines) with a default location under the user's state directory;
+  `--log` only changes that location.
