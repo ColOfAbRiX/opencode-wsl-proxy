@@ -7,20 +7,21 @@ use std::process::exit;
 
 /// Everything the proxy was started with, from command-line flags and environment.
 pub struct Config {
-    pub listen: String,
-    pub upstream: String,
-    pub upstream_given: bool,
-    pub user: String,
-    pub password: String,
-    pub service_path: PathBuf,
-    pub log_file: String,
-    pub debug: bool,
+  pub listen: String,
+  pub upstream: String,
+  pub upstream_given: bool,
+  pub user: String,
+  pub password: String,
+  pub service_path: PathBuf,
+  pub log_file: String,
+  pub debug: bool,
 }
 
 /// Prints the --help text.
+#[allow(clippy::print_stdout)] // help text goes to stdout by contract
 pub fn print_help() {
-    println!(
-        "opencode-wsl-proxy - translate Windows/WSL paths between Varro and an OpenCode server
+  println!(
+    "opencode-wsl-proxy - translate Windows/WSL paths between Varro and an OpenCode server
 
 USAGE:
     opencode-wsl-proxy [OPTIONS]
@@ -50,91 +51,92 @@ OPTIONS:
 PASSWORD ORDER: --password, then OPENCODE_SERVER_PASSWORD, then .password
 from the service registration file.
 "
-    );
+  );
 }
 
 /// Parses command-line flags and environment variables into a Config.
+#[allow(clippy::print_stdout)] // --help and --version must print to stdout
 pub fn parse_args() -> Config {
-    let mut config = Config {
-        listen: "127.0.0.1:4097".to_string(),
-        upstream: String::new(),
-        upstream_given: false,
-        user: "opencode".to_string(),
-        password: String::new(),
-        service_path: PathBuf::new(),
-        log_file: String::new(),
-        debug: false,
-    };
+  let mut config = Config {
+    listen: "127.0.0.1:4097".to_string(),
+    upstream: String::new(),
+    upstream_given: false,
+    user: "opencode".to_string(),
+    password: String::new(),
+    service_path: PathBuf::new(),
+    log_file: String::new(),
+    debug: false,
+  };
 
-    let mut args = env::args().skip(1);
-    let mut service_file_arg = String::new();
+  let mut args = env::args().skip(1);
+  let mut service_file_arg = String::new();
 
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--listen" => config.listen = take_flag_value(&mut args, &arg),
-            "--upstream" => {
-                config.upstream = take_flag_value(&mut args, &arg);
-                config.upstream_given = true;
-            }
-            "--user" => config.user = take_flag_value(&mut args, &arg),
-            "--password" => config.password = take_flag_value(&mut args, &arg),
-            "--service-file" => service_file_arg = take_flag_value(&mut args, &arg),
-            "--log" => config.log_file = take_flag_value(&mut args, &arg),
-            "--debug" => config.debug = true,
-            "--help" | "-h" => {
-                print_help();
-                exit(0);
-            }
-            "--version" | "-V" => {
-                println!("opencode-wsl-proxy {}", env!("CARGO_PKG_VERSION"));
-                exit(0);
-            }
-            other => {
-                eprintln!("unknown argument: {other}");
-                print_help();
-                exit(2);
-            }
-        }
+  while let Some(arg) = args.next() {
+    match arg.as_str() {
+      "--listen" => config.listen = take_flag_value(&mut args, &arg),
+      "--upstream" => {
+        config.upstream = take_flag_value(&mut args, &arg);
+        config.upstream_given = true;
+      }
+      "--user" => config.user = take_flag_value(&mut args, &arg),
+      "--password" => config.password = take_flag_value(&mut args, &arg),
+      "--service-file" => service_file_arg = take_flag_value(&mut args, &arg),
+      "--log" => config.log_file = take_flag_value(&mut args, &arg),
+      "--debug" => config.debug = true,
+      "--help" | "-h" => {
+        print_help();
+        exit(0);
+      }
+      "--version" | "-V" => {
+        println!("opencode-wsl-proxy {}", env!("CARGO_PKG_VERSION"));
+        exit(0);
+      }
+      other => {
+        eprintln!("unknown argument: {other}");
+        print_help();
+        exit(2);
+      }
     }
+  }
 
-    config.service_path = resolve_service_file(service_file_arg);
+  config.service_path = resolve_service_file(service_file_arg);
 
-    if config.password.is_empty() {
-        config.password = env::var("OPENCODE_SERVER_PASSWORD").unwrap_or_default();
-    }
+  if config.password.is_empty() {
+    config.password = env::var("OPENCODE_SERVER_PASSWORD").unwrap_or_default();
+  }
 
-    config
+  config
 }
 
 fn resolve_service_file(service_file_arg: String) -> PathBuf {
-    if service_file_arg.is_empty() {
-        service::default_service_file()
-    } else {
-        PathBuf::from(service_file_arg)
-    }
+  if service_file_arg.is_empty() {
+    service::default_service_file()
+  } else {
+    PathBuf::from(service_file_arg)
+  }
 }
 
 /// Default message log location under the user's state directory.
 pub fn default_log_file() -> PathBuf {
-    let state_dir = match env::var("XDG_STATE_HOME") {
-        Ok(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => {
-            let home = env::var("HOME").unwrap_or_default();
-            PathBuf::from(home).join(".local/state")
-        }
-    };
+  let state_dir = match env::var("XDG_STATE_HOME") {
+    Ok(dir) if !dir.is_empty() => PathBuf::from(dir),
+    _ => {
+      let home = env::var("HOME").unwrap_or_default();
+      PathBuf::from(home).join(".local/state")
+    }
+  };
 
-    state_dir
-        .join("opencode-wsl-proxy")
-        .join("messages.jsonl")
+  state_dir
+    .join("opencode-wsl-proxy")
+    .join("messages.jsonl")
 }
 
 fn take_flag_value(args: &mut impl Iterator<Item = String>, flag: &str) -> String {
-    match args.next() {
-        Some(value) => value,
-        None => {
-            eprintln!("missing value for {flag}");
-            exit(2);
-        }
+  match args.next() {
+    Some(value) => value,
+    None => {
+      eprintln!("missing value for {flag}");
+      exit(2);
     }
+  }
 }

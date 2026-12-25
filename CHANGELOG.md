@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Crate lints: `unsafe_code = "forbid"`; clippy `unwrap_used`, `expect_used`, `wildcard_imports`, `todo`,
+  `unimplemented`, `dbg_macro`, `mem_forget`, `print_stdout` denied (allowed only where justified, and in
+  tests for the first three).
+- `cargo-deny` check (`deny.toml`) in CI: advisories, license allow-list, sources.
+
+### Changed
+
+- Two-space indentation (`rustfmt.toml` `tab_spaces = 2`), hand-formatted, rustfmt not run.
+
 ## [0.1.0] - 2026-12-24
 
 ### Added
