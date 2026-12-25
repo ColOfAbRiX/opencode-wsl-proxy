@@ -120,3 +120,75 @@
     let actual = map.translate_text(input);
     assert_eq!(actual, expected);
   }
+
+#[test]
+fn mid_word_mount_is_not_a_path() {
+  let map = map();
+  let input = "foo/mnt/c/bar";
+  let expected = "foo/mnt/c/bar".to_string();
+  let actual = map.translate_text(input);
+  assert_eq!(actual, expected);
+}
+
+#[test]
+fn url_path_is_not_a_mount_path() {
+  let map = map();
+  let input = "https://example.com/mnt/c/x";
+  let expected = "https://example.com/mnt/c/x".to_string();
+  let actual = map.translate_text(input);
+  assert_eq!(actual, expected);
+}
+
+#[test]
+fn file_url_gets_canonical_windows_form() {
+  let map = map();
+  let input = "open file:///mnt/c/Users/x.jar now";
+  let expected = "open file:///C:/Users/x.jar now".to_string();
+  let actual = map.translate_text(input);
+  assert_eq!(actual, expected);
+}
+
+#[test]
+fn short_file_url_gets_canonical_windows_form() {
+  let map = map();
+  let input = "open file:/mnt/c/x now";
+  let expected = "open file:///C:/x now".to_string();
+  let actual = map.translate_text(input);
+  assert_eq!(actual, expected);
+}
+
+#[test]
+fn file_scheme_lookalike_is_not_rewritten() {
+  let map = map();
+  let input = "profile:/mnt/c/x";
+  let expected = "profile:/mnt/c/x".to_string();
+  let actual = map.translate_text(input);
+  assert_eq!(actual, expected);
+}
+
+#[test]
+fn embedded_path_with_space_extends_to_existing_path() {
+  let map = map();
+  let input = "see /mnt/c/My Documents/x now";
+  let expected = r"see C:\My Documents\x now".to_string();
+  let actual = map.translate_text_with(input, &|path| path == "/mnt/c/My Documents/x");
+  assert_eq!(actual, expected);
+}
+
+#[test]
+fn missing_extended_path_falls_back_to_stop_rule() {
+  let map = map();
+  let input = "see /mnt/c/My Documents/x now";
+  let expected = r"see C:\My Documents/x now".to_string();
+  let actual = map.translate_text_with(input, &|_| false);
+  assert_eq!(actual, expected);
+}
+
+#[test]
+fn file_url_with_space_encodes_percent_twenty() {
+  let map = map();
+  let input = "file:/mnt/c/a b.txt";
+  let expected = "file:///C:/a%20b.txt".to_string();
+  let actual = map.translate_text_with(input, &|path| path == "/mnt/c/a b.txt");
+  assert_eq!(actual, expected);
+}
