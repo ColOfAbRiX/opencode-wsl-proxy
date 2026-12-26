@@ -13,10 +13,11 @@ use serde_json::Value;
 use std::sync::Arc;
 use url::form_urlencoded;
 
-/// The request as it will be sent to OpenCode: chosen URL, target URL, translated body.
+/// The request as it will be sent to OpenCode: chosen URL, target URL, auth, translated body.
 struct UpstreamRequest {
   upstream: String,
   target: String,
+  auth: Option<String>,
   body: Bytes,
 }
 
@@ -49,12 +50,15 @@ pub async fn handle_request(
     &method,
     &upstream_request.target,
     &headers,
+    upstream_request.auth,
     upstream_request.body,
   )
   .await
   {
     Ok(response) => response,
     Err(error) => {
+      // The registration file may have changed (new port or password): read it again.
+      app.invalidate_cache();
       print_request_line(
         app.verbosity,
         &method,
@@ -66,6 +70,10 @@ pub async fn handle_request(
       return text_response(StatusCode::BAD_GATEWAY, format!("upstream error: {error}"));
     }
   };
+  if matches!(upstream_response.status().as_u16(), 401 | 403) {
+    // Rejected credentials usually mean a stale password from the cache.
+    app.invalidate_cache();
+  }
   print_request_line(
     app.verbosity,
     &method,
@@ -93,7 +101,7 @@ fn prepare_upstream_request(
   content_type: &str,
   raw_body: &Bytes,
 ) -> UpstreamRequest {
-  let upstream = app.upstream_url();
+  let (upstream, auth) = app.resolve();
   let (target, query_replacements) = build_upstream_url(&upstream, uri.path(), uri.query(), &app.map);
   let (translated_body, body_replacements) = translate_request_body(&app.map, content_type, raw_body);
 
@@ -104,6 +112,7 @@ fn prepare_upstream_request(
   UpstreamRequest {
     upstream,
     target,
+    auth,
     body: translated_body,
   }
 }
@@ -172,6 +181,7 @@ async fn send_to_upstream(
   method: &Method,
   target: &str,
   headers: &HeaderMap,
+  auth: Option<String>,
   body: Bytes,
 ) -> Result<reqwest::Response, reqwest::Error> {
   let reqwest_method =
@@ -186,7 +196,7 @@ async fn send_to_upstream(
     request = request.header(name.as_str(), value.as_bytes());
   }
 
-  if let Some(header) = app.auth_header() {
+  if let Some(header) = auth {
     request = request.header("authorization", header);
   }
 

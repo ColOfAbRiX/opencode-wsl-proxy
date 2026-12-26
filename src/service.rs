@@ -3,9 +3,18 @@
 //! File shape (written by `opencode serve --service`):
 //! `{"id": "...", "version": "2.6.6", "url": "http://127.0.0.1:49374", "pid": 123, "password": "..."}`
 
+use serde_json::Value;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// `.url` and `.password` of one registration file; both None when the file is
+/// missing or unusable.
+#[derive(Debug, Default, PartialEq)]
+pub struct Registration {
+  pub url: Option<String>,
+  pub password: Option<String>,
+}
 
 /// Default registration file: `$XDG_STATE_HOME/opencode/service.json`,
 /// or `$HOME/.local/state/opencode/service.json`.
@@ -17,32 +26,30 @@ pub fn default_service_file() -> PathBuf {
   state_dir.join("opencode").join("service.json")
 }
 
-/// Returns the `.password` value of the registration file, or None when the
-/// file is missing or does not contain a password.
-pub fn read_password(path: &Path) -> Option<String> {
-  let value = read_json(path)?;
-  let password = value.get("password")?.as_str()?;
-  if password.is_empty() {
-    return None;
-  }
-  Some(password.to_owned())
-}
+/// Reads and parses the registration file once, returning both values.
+pub fn read_registration(path: &Path) -> Registration {
+  let mut registration = Registration::default();
 
-/// Returns the `.url` value of the registration file (for example
-/// "http://127.0.0.1:49374"), or None when the file is missing or unusable.
-pub fn read_url(path: &Path) -> Option<String> {
-  let value = read_json(path)?;
-  let url = value.get("url")?.as_str()?.trim().to_owned();
-  let has_http = url.starts_with("http://") || url.starts_with("https://");
-  if url.is_empty() || !has_http {
-    return None;
-  }
-  Some(url.trim_end_matches('/').to_owned())
-}
+  let Ok(text) = fs::read_to_string(path) else {
+    return registration;
+  };
+  let Ok(value) = serde_json::from_str::<Value>(&text) else {
+    return registration;
+  };
 
-fn read_json(path: &Path) -> Option<serde_json::Value> {
-  let text = fs::read_to_string(path).ok()?;
-  serde_json::from_str(&text).ok()
+  registration.password = value
+    .get("password")
+    .and_then(Value::as_str)
+    .filter(|password| !password.is_empty())
+    .map(str::to_owned);
+
+  let url = value.get("url").and_then(Value::as_str).unwrap_or_default();
+  let url = url.trim();
+  if url.starts_with("http://") || url.starts_with("https://") {
+    registration.url = Some(url.trim_end_matches('/').to_owned());
+  }
+
+  registration
 }
 
 #[cfg(test)]
@@ -50,39 +57,42 @@ mod tests {
   use super::*;
 
   #[test]
-  fn reads_password_from_registration_file() {
+  fn reads_url_and_password_from_registration_file() {
     let path = env::temp_dir().join("opencode-wsl-proxy-service-test.json");
-    fs::write(&path, r#"{"url":"http://127.0.0.1:49374","password":"secret123"}"#).unwrap();
-    let expected = Some("secret123".to_string());
-    let actual = read_password(&path);
+    fs::write(&path, r#"{"url":"http://127.0.0.1:49374/","password":"secret123"}"#).unwrap();
+    let expected = Registration {
+      url: Some("http://127.0.0.1:49374".to_string()),
+      password: Some("secret123".to_string()),
+    };
+    let actual = read_registration(&path);
     fs::remove_file(&path).ok();
     assert_eq!(actual, expected);
   }
 
   #[test]
-  fn missing_registration_file_gives_no_password() {
+  fn missing_registration_file_gives_defaults() {
     let path = env::temp_dir().join("opencode-wsl-proxy-missing.json");
-    let expected = None;
-    let actual = read_password(&path);
+    let expected = Registration::default();
+    let actual = read_registration(&path);
     assert_eq!(actual, expected);
   }
 
   #[test]
-  fn broken_registration_file_gives_no_password() {
+  fn broken_registration_file_gives_defaults() {
     let path = env::temp_dir().join("opencode-wsl-proxy-broken.json");
     fs::write(&path, "not json").unwrap();
-    let expected = None;
-    let actual = read_password(&path);
+    let expected = Registration::default();
+    let actual = read_registration(&path);
     fs::remove_file(&path).ok();
     assert_eq!(actual, expected);
   }
 
   #[test]
-  fn reads_url_from_registration_file() {
-    let path = env::temp_dir().join("opencode-wsl-proxy-url.json");
-    fs::write(&path, r#"{"url":"http://127.0.0.1:49374/","password":"x"}"#).unwrap();
+  fn empty_password_is_dropped() {
+    let path = env::temp_dir().join("opencode-wsl-proxy-empty-password.json");
+    fs::write(&path, r#"{"url":"http://127.0.0.1:49374","password":""}"#).unwrap();
     let expected = Some("http://127.0.0.1:49374".to_string());
-    let actual = read_url(&path);
+    let actual = read_registration(&path).url;
     fs::remove_file(&path).ok();
     assert_eq!(actual, expected);
   }
@@ -90,9 +100,9 @@ mod tests {
   #[test]
   fn non_http_url_gives_none() {
     let path = env::temp_dir().join("opencode-wsl-proxy-badurl.json");
-    fs::write(&path, r#"{"url":"not-a-url"}"#).unwrap();
+    fs::write(&path, r#"{"url":"not-a-url","password":"x"}"#).unwrap();
     let expected = None;
-    let actual = read_url(&path);
+    let actual = read_registration(&path).url;
     fs::remove_file(&path).ok();
     assert_eq!(actual, expected);
   }

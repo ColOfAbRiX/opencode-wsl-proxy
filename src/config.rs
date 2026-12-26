@@ -14,6 +14,8 @@ pub struct Config {
   pub password: String,
   pub service_path: PathBuf,
   pub verbosity: u8,
+  /// Seconds a service.json read is reused for.
+  pub cache_ttl: u64,
 }
 
 /// Prints the --help text.
@@ -28,7 +30,7 @@ USAGE:
 OPTIONS:
     --listen <ADDR>       address to listen on          (default: 127.0.0.1:4097)
     --upstream <URL>      OpenCode server URL           (default: .url from the service registration
-                                                         file, read again on every request;
+                                                         file, cached for --cache-ttl seconds;
                                                          fallback http://127.0.0.1:4096)
     --user <NAME>         Basic auth user for upstream  (default: opencode)
     --password <PW>       Basic auth password           (default: OPENCODE_SERVER_PASSWORD env var,
@@ -36,6 +38,8 @@ OPTIONS:
     --service-file <PATH> service.json used for the password fallback
                           (default: $XDG_STATE_HOME/opencode/service.json
                                     or $HOME/.local/state/opencode/service.json)
+    --cache-ttl <SECS>    seconds a service.json read is reused (default: 180); the file is
+                          also re-read right after a failed upstream call
     -v, -vv, -vvv, -vvvv stderr verbosity (repeatable):
                             -v     one line per request
                             -vv    also path replacements, shortened to one line
@@ -53,15 +57,17 @@ from the service registration file.
 /// Parses command-line flags and environment variables into a Config.
 #[allow(clippy::print_stdout)] // --help and --version must print to stdout
 pub fn parse_args() -> Config {
-  let mut config = Config {
-    listen: "127.0.0.1:4097".to_string(),
-    upstream: String::new(),
-    upstream_given: false,
-    user: "opencode".to_string(),
-    password: String::new(),
-    service_path: PathBuf::new(),
-    verbosity: 0,
-  };
+  let mut config = 
+    Config {
+      listen: "127.0.0.1:4097".to_string(),
+      upstream: String::new(),
+      upstream_given: false,
+      user: "opencode".to_string(),
+      password: String::new(),
+      service_path: PathBuf::new(),
+      verbosity: 0,
+      cache_ttl: 180,
+    };
 
   let mut args = env::args().skip(1);
   let mut service_file_arg = String::new();
@@ -76,6 +82,16 @@ pub fn parse_args() -> Config {
       "--user" => config.user = take_flag_value(&mut args, &arg),
       "--password" => config.password = take_flag_value(&mut args, &arg),
       "--service-file" => service_file_arg = take_flag_value(&mut args, &arg),
+      "--cache-ttl" => {
+        let value = take_flag_value(&mut args, &arg);
+        config.cache_ttl = match value.parse::<u64>() {
+          Ok(seconds) => seconds,
+          Err(_) => {
+            eprintln!("--cache-ttl expects seconds, got {value}");
+            exit(2);
+          }
+        };
+      }
       "--help" | "-h" => {
         print_help();
         exit(0);

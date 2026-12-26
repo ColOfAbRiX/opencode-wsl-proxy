@@ -2,7 +2,7 @@
 
 Path-translating reverse proxy between a native Windows VS Code client and an OpenCode server running in WSL.
 
-- Listens on `127.0.0.1:4097`; with no flags it follows the registered OpenCode service (`.url` and `.password` from service.json, re-read on every request), with fallback port 4096.
+- Listens on `127.0.0.1:4097`; with no flags it follows the registered OpenCode service (`.url` and `.password` from service.json, read at most once per `--cache-ttl` seconds), with fallback port 4096.
 - Requests: whole-string Windows paths (`C:\Users\...`, `\\wsl.localhost\<distro>\...`) become Linux paths (`/mnt/c/Users/...`), in JSON bodies and in query params `directory`, `path`, `location[directory]`.
 - Responses (JSON and SSE): Linux paths under `/mnt/<drive>` become Windows paths (`C:\...`), including paths embedded in tool output and diffs. Whole-string values that are existing Linux paths outside `/mnt` (e.g. `/tmp/...`) become `\\wsl.localhost\<distro>\...`.
 - Injects upstream Basic auth, so the Windows extension host needs no credentials.
@@ -42,14 +42,15 @@ target/release/opencode-wsl-proxy \
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `--listen <ADDR>` | `127.0.0.1:4097` | Listen address |
-| `--upstream <URL>` | `.url` from the service registration file (re-read every request); fallback `http://127.0.0.1:4096` | OpenCode server URL |
+| `--upstream <URL>` | `.url` from the service registration file (cached for `--cache-ttl` seconds); fallback `http://127.0.0.1:4096` | OpenCode server URL |
 | `--user <NAME>` | `opencode` | Upstream Basic auth user |
 | `--password <PW>` | see order below | Upstream Basic auth password |
 | `--service-file <PATH>` | `$XDG_STATE_HOME/opencode/service.json` or `$HOME/.local/state/opencode/service.json` | Registration file for URL and password fallback |
+| `--cache-ttl <SECS>` | `180` | Seconds a registration file read is reused; also re-read right after a failed upstream call or a 401/403 reply |
 | `-v`, `-vv`, `-vvv`, `-vvvv` | quiet | stderr verbosity: `-v` one line per request; `-vv` also shortened path replacements; `-vvv` full path replacements; `-vvvv` also request/response contents |
 | `--help` | | Usage |
 
-**Order:** explicit `--upstream` / `--password` win; otherwise `.url` and `.password` come from the registration file, both re-read on every request — a service restart on a new port or with a new password needs no proxy restart. A fresh `opencode serve` started without an explicit password generates its own random one (printed as `server password ...` on its stdout), which the fallback cannot know.
+**Order:** explicit `--upstream` / `--password` win; otherwise `.url` and `.password` come from the registration file, read at most once per `--cache-ttl` seconds (one file read for both) and re-read immediately after a failed upstream call or a 401/403 reply — a service restart on a new port or with a new password needs no proxy restart. A fresh `opencode serve` started without an explicit password generates its own random one (printed as `server password ...` on its stdout), which the fallback cannot know.
 
 ## Verbosity
 
