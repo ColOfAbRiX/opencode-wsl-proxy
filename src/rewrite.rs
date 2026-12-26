@@ -169,4 +169,52 @@ mod tests {
     let (actual, _replacements) = translate_sse_line(&map, input);
     assert_eq!(actual, expected);
   }
+
+  fn payload(items: usize, filler: usize) -> Vec<u8> {
+    let rows: Vec<Value> = (0..items)
+      .map(|i| {
+        json!({
+          "text": format!("step {i}"),
+          "win": format!(r"C:\Users\Fabrizio\projects\repo\src\mod{i}.rs"),
+          "lin": format!("/mnt/c/Users/Fabrizio/projects/repo/out/{i}.log"),
+          "mixed": format!(
+            "edited /mnt/c/Users/Fabrizio/projects/repo/src/a{i}.rs and C:\\Users\\Fabrizio\\projects\\repo\\src\\b{i}.rs"
+          ),
+        })
+      })
+      .collect();
+
+    serde_json::to_vec(&json!({ "items": rows, "blob": "x".repeat(filler) })).unwrap()
+  }
+
+  fn translate_once(map: &PathMap, body: &[u8], response: bool) -> (std::time::Duration, usize) {
+    let start = std::time::Instant::now();
+    let mut value = serde_json::from_slice::<Value>(body).unwrap();
+    let replacements = if response {
+      translate_response_json(map, &mut value)
+    } else {
+      translate_request_json(map, &mut value)
+    };
+    serde_json::to_vec(&value).unwrap();
+    (start.elapsed(), replacements.len())
+  }
+
+  #[test]
+  #[ignore = "timing benchmark: cargo test --release -- --ignored --nocapture"]
+  #[allow(clippy::print_stdout)] // the benchmark exists to print its timings
+  fn translation_timing() {
+    let map = map();
+    for (items, filler) in [(0, 100_000), (100, 100_000), (1_000, 1_000_000), (1_000, 9_000_000)] {
+      let body = payload(items, filler);
+      let (request, request_hits) = translate_once(&map, &body, false);
+      let (response, response_hits) = translate_once(&map, &body, true);
+      let request_ms = request.as_secs_f64() * 1000.0;
+      let response_ms = response.as_secs_f64() * 1000.0;
+      println!(
+        "{:>9} B, {items:>4} items: request {request_ms:>8.3} ms ({request_hits} replacements)   \
+         response {response_ms:>8.3} ms ({response_hits} replacements)",
+        body.len()
+      );
+    }
+  }
 }

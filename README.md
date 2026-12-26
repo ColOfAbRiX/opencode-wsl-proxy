@@ -4,7 +4,7 @@ Path-translating reverse proxy between a native Windows VS Code client and an Op
 
 - Listens on `127.0.0.1:4097`; with no flags it follows the registered OpenCode service (`.url` and `.password` from service.json, read at most once per `--cache-ttl` seconds), with fallback port 4096.
 - Requests: whole-string Windows paths (`C:\Users\...`, `\\wsl.localhost\<distro>\...`) become Linux paths (`/mnt/c/Users/...`), in JSON bodies and in query params `directory`, `path`, `location[directory]`.
-- Responses (JSON and SSE): Linux paths under `/mnt/<drive>` become Windows paths (`C:\...`), including paths embedded in tool output and diffs. Whole-string values that are existing Linux paths outside `/mnt` (e.g. `/tmp/...`) become `\\wsl.localhost\<distro>\...`.
+- Responses (JSON and SSE): Linux paths under `/mnt/<drive>` become Windows paths (`C:\...`), including paths embedded in tool output and diffs. Whole-string values that are Linux paths outside `/mnt` (e.g. `/tmp/...`) become `\\wsl.localhost\<distro>\...`.
 - Injects upstream Basic auth, so the Windows extension host needs no credentials.
 - OpenCode's own port and database are untouched; sessions keep Linux paths in the database.
 

@@ -167,38 +167,29 @@ fn file_scheme_lookalike_is_not_rewritten() {
 }
 
 #[test]
-fn embedded_path_with_space_extends_to_existing_path() {
-  let map = map();
-  let input = "see /mnt/c/My Documents/x now";
-  let expected = r"see C:\My Documents\x now".to_string();
-  let actual = map.translate_text_with(input, &|path| path == "/mnt/c/My Documents/x");
-  assert_eq!(actual, expected);
-}
-
-#[test]
-fn missing_extended_path_falls_back_to_stop_rule() {
+fn embedded_path_with_space_stops_at_whitespace() {
   let map = map();
   let input = "see /mnt/c/My Documents/x now";
   let expected = r"see C:\My Documents/x now".to_string();
-  let actual = map.translate_text_with(input, &|_| false);
+  let actual = map.translate_text(input);
   assert_eq!(actual, expected);
 }
 
 #[test]
-fn file_url_with_space_encodes_percent_twenty() {
+fn file_url_stops_at_whitespace() {
   let map = map();
   let input = "file:/mnt/c/a b.txt";
-  let expected = "file:///C:/a%20b.txt".to_string();
-  let actual = map.translate_text_with(input, &|path| path == "/mnt/c/a b.txt");
+  let expected = "file:///C:/a b.txt".to_string();
+  let actual = map.translate_text(input);
   assert_eq!(actual, expected);
 }
 
 #[test]
-fn extension_window_cuts_at_char_boundary() {
+fn multibyte_after_path_does_not_panic() {
   let map = map();
   let input = format!("see /mnt/c/Users/x ab{}", "→".repeat(400));
   let expected = format!("see C:\\Users\\x ab{}", "→".repeat(400));
-  let actual = map.translate_text_with(&input, &|_| false);
+  let actual = map.translate_text(&input);
   assert_eq!(actual, expected);
 }
 
@@ -207,7 +198,7 @@ fn multibyte_before_file_scheme_does_not_panic() {
   let map = map();
   let input = "x→file:/mnt/c/y z";
   let expected = "x→file:///C:/y z".to_string();
-  let actual = map.translate_text_with(input, &|_| false);
+  let actual = map.translate_text(input);
   assert_eq!(actual, expected);
 }
 
@@ -221,10 +212,10 @@ fn existing_wsl_path_becomes_unc_path() {
 }
 
 #[test]
-fn missing_wsl_path_stays() {
+fn missing_wsl_path_becomes_unc_path() {
   let map = map();
   let input = "/no/such/path/owp-test";
-  let expected = "/no/such/path/owp-test".to_string();
+  let expected = r"\\wsl.localhost\Ubuntu\no\such\path\owp-test".to_string();
   let actual = map.translate_value(input);
   assert_eq!(actual, expected);
 }

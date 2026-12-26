@@ -1,21 +1,13 @@
 //! Embedded path translation inside free text (assistant prose, tool output).
 
 use super::PathMap;
-use std::path::Path;
 
 /// Characters that end a path candidate while scanning text.
 const PATH_STOP_CHARS: &str = "'\"`<>|*?,;()[]{}";
 
 const FILE_SCHEME: &str = "file:";
-const EXTENSION_WINDOW: usize = 256;
-const MAX_EXISTS_PROBES: usize = 8;
 
 impl PathMap {
-  /// Replaces every "/mnt/c/..." occurrence inside arbitrary text.
-  pub fn translate_text(&self, text: &str) -> String {
-    self.translate_text_with(text, &|path| Path::new(path).exists())
-  }
-
   /// Whole-value helper used for response strings: exact match first, then WSL UNC, then text inside.
   pub fn translate_value(&self, value: &str) -> String {
     if let Some(windows) = self.linux_to_windows(value) {
@@ -27,14 +19,14 @@ impl PathMap {
     self.translate_text(value)
   }
 
-  /// Existing Linux path outside /mnt -> "\\\\wsl.localhost\\<distro>\\...", whole value only.
+  /// Linux path outside /mnt -> "\\\\wsl.localhost\\<distro>\\...", whole value only.
   fn wsl_unc_path(&self, value: &str) -> Option<String> {
     if self.wsl_distro.is_empty() || !value.starts_with('/') || value.starts_with("/mnt/") {
       return None;
     }
 
     let trimmed = value.trim_end_matches('/');
-    if trimmed.is_empty() || trimmed.contains('\n') || !Path::new(trimmed).exists() {
+    if trimmed.is_empty() || trimmed.contains('\n') {
       return None;
     }
 
@@ -42,8 +34,8 @@ impl PathMap {
     Some(format!("\\\\wsl.localhost\\{}\\{tail}", self.wsl_distro))
   }
 
-  /// Same as translate_text with an injectable exists check.
-  pub(super) fn translate_text_with(&self, text: &str, exists: &dyn Fn(&str) -> bool) -> String {
+  /// Replaces every "/mnt/c/..." occurrence inside arbitrary text.
+  pub fn translate_text(&self, text: &str) -> String {
     if !text.contains("/mnt/") {
       return text.to_owned();
     }
@@ -61,7 +53,7 @@ impl PathMap {
         continue;
       }
 
-      let Some(extent) = self.path_extent(text, start, exists) else {
+      let Some(extent) = self.path_extent(text, start) else {
         result.push_str(&text[pos..start + "/mnt/".len()]);
         pos = start + "/mnt/".len();
         continue;
@@ -100,7 +92,7 @@ impl PathMap {
   // Private helpers below.
 
   /// End index of the path candidate that starts at `start` (the "/mnt/" slash).
-  fn path_extent(&self, text: &str, start: usize, exists: &dyn Fn(&str) -> bool) -> Option<usize> {
+  fn path_extent(&self, text: &str, start: usize) -> Option<usize> {
     let letter_pos = start + "/mnt/".len();
     let letter = text[letter_pos..].chars().next()?;
     let after_letter = letter_pos + letter.len_utf8();
@@ -115,10 +107,7 @@ impl PathMap {
       return None;
     }
 
-    let base_end = after_letter + path_length(&text[after_letter..]);
-    let end = extend_existing_path(text, start, base_end, exists).unwrap_or(base_end);
-
-    Some(end)
+    Some(after_letter + path_length(&text[after_letter..]))
   }
 
   /// "C:/Users/x" (forward slashes) for a Linux path, with spaces percent-encoded.
@@ -168,44 +157,6 @@ fn file_scheme_start(text: &str, start: usize) -> Option<usize> {
     Some(ch) if ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.') => None,
     _ => Some(candidate_start),
   }
-}
-
-/// Grows the candidate over spaces and brackets while the extended path exists.
-/// Returns None when nothing longer than the plain stop-rule candidate exists.
-fn extend_existing_path(
-  text: &str,
-  start: usize,
-  base_end: usize,
-  exists: &dyn Fn(&str) -> bool,
-) -> Option<usize> {
-  if base_end >= text.len() {
-    return None;
-  }
-
-  let mut best = None;
-  let mut probes = 0;
-
-  for (offset, ch) in text[base_end..].char_indices() {
-    if offset >= EXTENSION_WINDOW || matches!(ch, '\n' | '\r' | '"' | '`' | '|') {
-      break;
-    }
-
-    let end = base_end + offset + ch.len_utf8();
-    let next = text[end..].chars().next();
-    let at_terminator = match next {
-      None => true,
-      Some(next) => !(next.is_alphanumeric() || matches!(next, '_' | '-' | '.' | '/' | '\\')),
-    };
-
-    if at_terminator && probes < MAX_EXISTS_PROBES {
-      probes += 1;
-      if exists(&text[start..end]) {
-        best = Some(end);
-      }
-    }
-  }
-
-  best
 }
 
 fn path_length(text: &str) -> usize {

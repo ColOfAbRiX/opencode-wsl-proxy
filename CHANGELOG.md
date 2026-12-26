@@ -23,13 +23,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contents.
 - Existing Linux paths outside `/mnt` (`/tmp/...`) translate to `\\wsl.localhost\<distro>\...` in
   whole response string values.
-- Embedded path translation: `file:` URLs become canonical `file:///C:/...`, paths with spaces
-  extend while the file exists, and left boundaries prevent mid-word `/mnt/` matches.
+- Embedded path translation: `file:` URLs become canonical `file:///C:/...`, and left boundaries
+  prevent mid-word `/mnt/` matches.
 - Ignore overruns of the extension window and non-char-boundary slicing in embedded path translation.
 - Two-space indentation (`rustfmt.toml` `tab_spaces = 2`), hand-formatted, rustfmt not run.
 - Upstream URL and password come from a single registration file read, reused for `--cache-ttl`
   seconds instead of being re-read on every request, and re-read right after a failed upstream call
   or a 401/403 reply.
+- Path translation no longer touches the filesystem: embedded paths stop at the whitespace/quote
+  rule instead of probing `Path::exists` (each probe cost 1-4 ms on `/mnt/c`, so a response with a
+  thousand paths took seconds), and whole-string Linux paths outside `/mnt` convert to UNC even
+  when they do not exist.
 
 ## [0.1.0] - 2026-12-24
 
